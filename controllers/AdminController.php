@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../models/Institution.php';
 require_once __DIR__ . '/../models/Program.php';
 require_once __DIR__ . '/../models/Course.php';
+require_once __DIR__ . '/../models/SmeAssignment.php';
 
 class AdminController
 {
@@ -84,5 +85,61 @@ class AdminController
 
         $courses = Course::getAllWithDetails();
         require __DIR__ . '/../views/admin/courses.php';
+    }
+
+    /**
+     * Edit a single existing course's syllabus text (used to fill in
+     * syllabus content for courses that were bulk-imported without it).
+     */
+    public function editCourseSyllabus(): void
+    {
+        requireRole('admin');
+        $courseId = (int) ($_GET['id'] ?? $_POST['id'] ?? 0);
+        $message = null;
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $syllabus = trim($_POST['syllabus'] ?? '');
+            if ($syllabus === '') {
+                $message = ['type' => 'error', 'text' => 'Syllabus cannot be empty.'];
+            } else {
+                Course::updateSyllabus($courseId, $syllabus);
+                $message = ['type' => 'success', 'text' => 'Syllabus updated.'];
+            }
+        }
+
+        $course = Course::findById($courseId);
+        if ($course === null) {
+            http_response_code(404);
+            echo 'Course not found.';
+            return;
+        }
+
+        require __DIR__ . '/../views/admin/edit_course_syllabus.php';
+    }
+
+    /**
+     * List + create SME <-> course assignments
+     */
+    public function smeAssignments(): void
+    {
+        requireRole('admin');
+        $message = null;
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $userId = (int) ($_POST['user_id'] ?? 0);
+            $courseId = (int) ($_POST['course_id'] ?? 0);
+
+            if ($userId <= 0 || $courseId <= 0) {
+                $message = ['type' => 'error', 'text' => 'Please select both an SME and a course.'];
+            } else {
+                SmeAssignment::create($userId, $courseId);
+                $message = ['type' => 'success', 'text' => 'Assignment created.'];
+            }
+        }
+
+        $smeUsers = SmeAssignment::getAllSmeUsers();
+        $courses = Course::getAllWithDetails();
+        $assignments = SmeAssignment::getAll();
+        require __DIR__ . '/../views/admin/sme_assignments.php';
     }
 }

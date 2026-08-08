@@ -45,22 +45,41 @@
     <?php endif; ?>
 
     <h3 style="font-size: 15px; margin-top: 30px;">Existing courses</h3>
-    <table class="requests-table">
+    <input type="text" id="course-filter" placeholder="Filter by name or code..." oninput="filterCourses()"
+           style="width:100%; padding:10px 12px; margin-bottom:10px; border:1px solid var(--color-border); border-radius:6px; font-size:14px;">
+    <table class="requests-table" id="courses-table">
         <thead>
-            <tr><th>Course</th><th>Program</th><th>Institution</th><th>Credits</th><th>Hours</th></tr>
+            <tr><th>Course</th><th>Program</th><th>Institution</th><th>Credits</th><th>Hours</th><th>Syllabus</th><th></th></tr>
         </thead>
         <tbody>
             <?php foreach ($courses as $course): ?>
                 <tr>
-                    <td><?= htmlspecialchars($course['name']) ?></td>
+                    <td><?= htmlspecialchars(($course['course_code'] ?? '') . ' — ' . $course['name']) ?></td>
                     <td><?= htmlspecialchars($course['program_name']) ?></td>
                     <td><?= htmlspecialchars($course['institution_name']) ?></td>
                     <td><?= htmlspecialchars((string) $course['credits']) ?></td>
                     <td><?= htmlspecialchars((string) $course['hours']) ?></td>
+                    <td>
+                        <?php if (!empty($course['syllabus'])): ?>
+                            <span class="status-badge status-approved">yes</span>
+                        <?php else: ?>
+                            <span class="status-badge status-rejected">missing</span>
+                        <?php endif; ?>
+                    </td>
+                    <td><a href="index.php?action=admin-course-edit&id=<?= $course['id'] ?>">Edit</a></td>
                 </tr>
             <?php endforeach; ?>
         </tbody>
     </table>
 </div>
+
+<script>
+function filterCourses() {
+    const query = document.getElementById('course-filter').value.toLowerCase();
+    document.querySelectorAll('#courses-table tbody tr').forEach(row => {
+        row.style.display = row.textContent.toLowerCase().includes(query) ? '' : 'none';
+    });
+}
+</script>
 
 <?php require __DIR__ . '/../layout/footer.php'; ?>

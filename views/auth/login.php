@@ -24,6 +24,7 @@
     </form>
 
     <a href="index.php?action=register" class="link-secondary">Don't have an account yet? Register</a>
+    <a href="index.php?action=register-sme" class="link-secondary">Registering as an SME? Click here</a>
 </div>
 
 <?php require __DIR__ . '/../layout/footer.php'; ?>

@@ -10,7 +10,7 @@ class Course
     public static function getAllWithDetails(): array
     {
         $pdo = Database::getConnection();
-        $sql = 'SELECT courses.id, courses.name, courses.credits, courses.hours,
+        $sql = 'SELECT courses.id, courses.course_code, courses.name, courses.credits, courses.hours,
                        programs.name AS program_name,
                        institutions.name AS institution_name
                 FROM courses
@@ -48,5 +48,12 @@ class Course
             'syllabus' => $syllabus,
         ]);
         return (int) $pdo->lastInsertId();
+    }
+
+    public static function updateSyllabus(int $courseId, string $syllabus): void
+    {
+        $pdo = Database::getConnection();
+        $stmt = $pdo->prepare('UPDATE courses SET syllabus = :syllabus WHERE id = :id');
+        $stmt->execute(['syllabus' => $syllabus, 'id' => $courseId]);
     }
 }

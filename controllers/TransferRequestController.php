@@ -1,81 +1,30 @@
 <?php
 require_once __DIR__ . '/../models/Student.php';
-require_once __DIR__ . '/../models/Course.php';
+require_once __DIR__ . '/../models/Program.php';
 require_once __DIR__ . '/../models/TransferRequest.php';
-require_once __DIR__ . '/../models/GradeExtractor.php';
+require_once __DIR__ . '/../models/SyllabusSubjectExtractor.php';
+require_once __DIR__ . '/../models/TranscriptGradeMatcher.php';
 
 class TransferRequestController
 {
     private const ALLOWED_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png'];
     private const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 
-    /**
-     * Shows the transfer request submission form (student only)
-     */
     public function showForm(): void
     {
         requireRole('student');
 
         $student = Student::getByUserId(currentUser()['id']);
-        $courses = Course::getAllWithDetails();
+        $programs = Program::getAllWithInstitution();
         $message = null;
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            $sourceInstitutionName = trim($_POST['source_institution_name'] ?? '');
-            $sourceCourseName = trim($_POST['source_course_name'] ?? '');
-            $sourceHours = (int) ($_POST['source_hours'] ?? 0);
-            $targetCourseId = (int) ($_POST['target_course_id'] ?? 0);
-            $transferType = $_POST['transfer_type'] ?? '';
-
-            if ($sourceInstitutionName === '' || $sourceCourseName === ''
-                || $sourceHours <= 0 || $targetCourseId <= 0 || $transferType === '') {
-                $message = ['type' => 'error', 'text' => 'Please fill in all fields.'];
-            } elseif (empty($_FILES['transcript']['name'])) {
-                $message = ['type' => 'error', 'text' => 'Please upload your transcript (grade proof).'];
-            } elseif (empty($_FILES['syllabus_file']['name'])) {
-                $message = ['type' => 'error', 'text' => 'Please upload your course syllabus.'];
-            } else {
-                $transcriptUpload = $this->handleFileUpload($_FILES['transcript'], 'transcripts');
-                $syllabusUpload = $this->handleFileUpload($_FILES['syllabus_file'], 'syllabi');
-
-                if (!$transcriptUpload['success']) {
-                    $message = ['type' => 'error', 'text' => $transcriptUpload['message']];
-                } elseif (!$syllabusUpload['success']) {
-                    $message = ['type' => 'error', 'text' => $syllabusUpload['message']];
-                } else {
-                    $transcriptText = GradeExtractor::extractText($transcriptUpload['absolute_path']);
-                    $detectedGrades = GradeExtractor::extractGradeCandidates($transcriptText);
-
-                    $sourceSyllabusText = GradeExtractor::extractText($syllabusUpload['absolute_path']);
-
-                    $result = TransferRequest::create(
-                        $student['id'],
-                        $sourceInstitutionName,
-                        $sourceCourseName,
-                        $sourceSyllabusText,
-                        $sourceHours,
-                        $targetCourseId,
-                        $transferType,
-                        $transcriptUpload['path'],
-                        $syllabusUpload['path'],
-                        $detectedGrades
-                    );
-
-                    if ($result['success']) {
-                        header('Location: index.php?action=my-requests&submitted=1');
-                        exit;
-                    }
-                    $message = ['type' => 'error', 'text' => $result['message']];
-                }
-            }
+            $message = $this->handleSubmission($student, $_POST, $_FILES);
         }
 
         require __DIR__ . '/../views/transfer/request_form.php';
     }
 
-    /**
-     * Shows the list of requests submitted by the logged-in student
-     */
     public function myRequests(): void
     {
         requireRole('student');
@@ -86,16 +35,107 @@ class TransferRequestController
         require __DIR__ . '/../views/transfer/my_requests.php';
     }
 
-    /**
-     * Validates and moves an uploaded file into the given subfolder.
-     * Returns ['success' => bool, 'path' => string|null, 'absolute_path' => string|null, 'message' => string]
-     */
+    private function handleSubmission(array $student, array $post, array $files): array
+    {
+        // Update the student's identity info (nationality / IC number) if provided
+        $nationality = trim($post['nationality'] ?? '');
+        $icNumber = trim($post['ic_number'] ?? '');
+        if ($nationality !== '' && $icNumber !== '') {
+            Student::updateProfile($student['id'], $nationality, $icNumber);
+        }
+
+        $academicYear = trim($post['academic_year'] ?? '');
+        $sourceInstitutionName = trim($post['source_institution_name'] ?? '');
+        $sourceProgrammeName = trim($post['source_programme_name'] ?? '');
+        $levelOfStudies = trim($post['level_of_studies'] ?? '');
+        $yearCompleted = trim($post['year_completed'] ?? '');
+        $targetProgramId = (int) ($post['target_program_id'] ?? 0);
+        $transferType = $post['transfer_type'] ?? '';
+
+        if ($academicYear === '' || $sourceInstitutionName === '' || $sourceProgrammeName === ''
+            || $levelOfStudies === '' || $yearCompleted === '' || $targetProgramId <= 0 || $transferType === '') {
+            return ['type' => 'error', 'text' => 'Please fill in all fields.'];
+        }
+
+        if (empty($files['syllabus_file']['name'])) {
+            return ['type' => 'error', 'text' => 'Please upload your course syllabus.'];
+        }
+        if (empty($files['transcript']['name'])) {
+            return ['type' => 'error', 'text' => 'Please upload your transcript.'];
+        }
+
+        $syllabusUpload = $this->handleFileUpload($files['syllabus_file'], 'syllabi');
+        if (!$syllabusUpload['success']) {
+            return ['type' => 'error', 'text' => $syllabusUpload['message']];
+        }
+
+        $transcriptUpload = $this->handleFileUpload($files['transcript'], 'transcripts');
+        if (!$transcriptUpload['success']) {
+            return ['type' => 'error', 'text' => $transcriptUpload['message']];
+        }
+
+        // Automatic extraction: subjects from the syllabus, grades from the transcript
+        $syllabusAbsolutePath = __DIR__ . '/../' . $syllabusUpload['path'];
+        $transcriptAbsolutePath = __DIR__ . '/../' . $transcriptUpload['path'];
+
+        $syllabusText = SyllabusSubjectExtractor::extractText($syllabusAbsolutePath);
+        $subjects = SyllabusSubjectExtractor::parseSubjects($syllabusText);
+
+        if (empty($subjects)) {
+            $preview = $syllabusText !== '' ? substr($syllabusText, 0, 1500) : '(no text could be extracted)';
+            return [
+                'type' => 'error',
+                'text' => 'No subjects could be detected automatically from your syllabus. Please contact administration, or check the file. Raw extracted text for diagnosis: ' . $preview,
+            ];
+        }
+
+        $transcriptText = TranscriptGradeMatcher::extractText($transcriptAbsolutePath);
+        $subjects = TranscriptGradeMatcher::matchGrades($subjects, $transcriptText);
+
+        // Map the extractor's field names to what TransferSubject::createMany() expects
+        $subjectsForStorage = array_map(fn($s) => [
+            'subject_code' => $s['subject_code'],
+            'subject_name' => $s['subject_name'],
+            'grade' => $s['grade'],
+            'credit_hours' => $s['credit_hours'],
+            'syllabus_content' => $s['content'],
+        ], $subjects);
+
+        TransferRequest::create(
+            [
+                'student_id' => $student['id'],
+                'academic_year' => $academicYear,
+                'source_institution_name' => $sourceInstitutionName,
+                'source_programme_name' => $sourceProgrammeName,
+                'level_of_studies' => $levelOfStudies,
+                'year_completed' => $yearCompleted,
+                'target_program_id' => $targetProgramId,
+                'transfer_type' => $transferType,
+            ],
+            $subjectsForStorage,
+            $syllabusUpload['path'],
+            $transcriptUpload['path']
+        );
+
+        header('Location: index.php?action=my-requests&submitted=1');
+        exit;
+    }
+
     private function handleFileUpload(array $file, string $subfolder): array
     {
         if ($file['error'] !== UPLOAD_ERR_OK) {
-            return ['success' => false, 'message' => 'File upload failed, please try again.'];
+            $errorMessages = [
+                UPLOAD_ERR_INI_SIZE => 'File exceeds the server\'s max upload size (upload_max_filesize in php.ini).',
+                UPLOAD_ERR_FORM_SIZE => 'File exceeds the form\'s max size (MAX_FILE_SIZE).',
+                UPLOAD_ERR_PARTIAL => 'File was only partially uploaded, please retry.',
+                UPLOAD_ERR_NO_FILE => 'No file was uploaded.',
+                UPLOAD_ERR_NO_TMP_DIR => 'Server is missing a temporary folder for uploads.',
+                UPLOAD_ERR_CANT_WRITE => 'Server failed to write the file to disk.',
+                UPLOAD_ERR_EXTENSION => 'A server extension stopped the upload.',
+            ];
+            $reason = $errorMessages[$file['error']] ?? ('Unknown upload error (code ' . $file['error'] . ').');
+            return ['success' => false, 'message' => 'File upload failed: ' . $reason];
         }
-
         if ($file['size'] > self::MAX_FILE_SIZE_BYTES) {
             return ['success' => false, 'message' => 'File is too large (max 5 MB).'];
         }
@@ -117,11 +157,6 @@ class TransferRequestController
             return ['success' => false, 'message' => 'Could not save the uploaded file.'];
         }
 
-        return [
-            'success' => true,
-            'path' => 'public/uploads/' . $subfolder . '/' . $uniqueName,
-            'absolute_path' => $destination,
-            'message' => '',
-        ];
+        return ['success' => true, 'path' => 'public/uploads/' . $subfolder . '/' . $uniqueName];
     }
 }

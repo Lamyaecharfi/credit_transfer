@@ -3,6 +3,8 @@ require_once __DIR__ . '/config/session.php';
 require_once __DIR__ . '/controllers/AuthController.php';
 require_once __DIR__ . '/controllers/TransferRequestController.php';
 require_once __DIR__ . '/controllers/AdminController.php';
+require_once __DIR__ . '/controllers/CommitteeController.php';
+require_once __DIR__ . '/controllers/SmeController.php';
 
 $action = $_GET['action'] ?? 'login';
 
@@ -16,12 +18,16 @@ switch ($action) {
         (new AuthController())->register();
         break;
 
+    case 'register-sme':
+        (new AuthController())->registerSme();
+        break;
+
     case 'logout':
         (new AuthController())->logout();
         break;
 
     case 'dashboard':
-        requireRole(['student', 'admin', 'committee']);
+        requireRole(['student', 'admin', 'committee', 'sme']);
         require __DIR__ . '/views/dashboard.php';
         break;
 
@@ -43,6 +49,38 @@ switch ($action) {
 
     case 'admin-courses':
         (new AdminController())->courses();
+        break;
+
+    case 'admin-course-edit':
+        (new AdminController())->editCourseSyllabus();
+        break;
+
+    case 'committee-overview':
+        (new CommitteeController())->overview();
+        break;
+
+    case 'committee-programme':
+        (new CommitteeController())->programmeRequests();
+        break;
+
+    case 'committee-request':
+        (new CommitteeController())->requestDetail();
+        break;
+
+    case 'admin-sme-assignments':
+        (new AdminController())->smeAssignments();
+        break;
+
+    case 'sme-dashboard':
+        (new SmeController())->overview();
+        break;
+
+    case 'sme-request':
+        (new SmeController())->requestDetail();
+        break;
+
+    case 'sme-history':
+        (new SmeController())->history();
         break;
 
     default:

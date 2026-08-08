@@ -17,7 +17,12 @@ class Program
     public static function findById(int $id): ?array
     {
         $pdo = Database::getConnection();
-        $stmt = $pdo->prepare('SELECT * FROM programs WHERE id = :id');
+        $stmt = $pdo->prepare(
+            'SELECT programs.*, institutions.name AS institution_name
+             FROM programs
+             JOIN institutions ON programs.institution_id = institutions.id
+             WHERE programs.id = :id'
+        );
         $stmt->execute(['id' => $id]);
         $result = $stmt->fetch();
         return $result ?: null;

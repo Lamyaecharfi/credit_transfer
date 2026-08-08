@@ -2,4 +2,5 @@
     <a href="index.php?action=admin-institutions">Institutions</a>
     <a href="index.php?action=admin-programs">Programs</a>
     <a href="index.php?action=admin-courses">Courses</a>
+    <a href="index.php?action=admin-sme-assignments">SME Assignments</a>
 </div>

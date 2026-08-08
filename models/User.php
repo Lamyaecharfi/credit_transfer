@@ -60,4 +60,15 @@ class User
 
         return $user;
     }
+
+    /**
+     * Lists admin + committee accounts, used to populate the
+     * "suggested by" / "validated by" dropdowns.
+     */
+    public static function getStaff(): array
+    {
+        $pdo = Database::getConnection();
+        $stmt = $pdo->query("SELECT id, first_name, last_name, role FROM users WHERE role IN ('admin', 'committee') ORDER BY first_name");
+        return $stmt->fetchAll();
+    }
 }

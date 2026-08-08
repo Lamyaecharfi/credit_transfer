@@ -1,141 +1,176 @@
 <?php
 require_once __DIR__ . '/../config/database.php';
-require_once __DIR__ . '/Course.php';
-require_once __DIR__ . '/SyllabusComparator.php';
+require_once __DIR__ . '/TransferSubject.php';
 require_once __DIR__ . '/Document.php';
 
 class TransferRequest
 {
-    // 1 MQF credit = 40 notional learning hours
-    private const HOURS_PER_CREDIT = 40;
-
-    // Similarity score thresholds that decide the request's initial status
-    private const THRESHOLD_PRE_APPROVED = 80;
-    private const THRESHOLD_COMMITTEE_REVIEW = 60;
-
     /**
-     * Converts the source course's hours into MQF credits, capped to what
-     * the target course actually requires.
+     * Creates a new transfer request together with its subject list and
+     * the uploaded documents (syllabus + transcript).
      */
-    public static function calculateConvertedCredits(int $sourceHours, int $targetCredits): int
+    public static function create(array $data, array $subjects, string $syllabusPath, string $transcriptPath): int
     {
-        $equivalentCredits = (int) floor($sourceHours / self::HOURS_PER_CREDIT);
-        return min($equivalentCredits, $targetCredits);
-    }
-
-    /**
-     * Creates a new transfer request. The source course is described freely
-     * by the student (external institution, not in our catalog). The grade
-     * is not entered directly: it will be verified manually by an admin or
-     * committee member from the uploaded transcript before final approval.
-     *
-     * Returns ['success' => bool, 'message' => string]
-     */
-    public static function create(
-        int $studentId,
-        string $sourceInstitutionName,
-        string $sourceCourseName,
-        string $sourceSyllabus,
-        int $sourceHours,
-        int $targetCourseId,
-        string $transferType,
-        string $transcriptFilePath,
-        string $syllabusFilePath,
-        array $detectedGrades = []
-    ): array {
-        $targetCourse = Course::findById($targetCourseId);
-
-        if ($targetCourse === null) {
-            return ['success' => false, 'message' => 'Selected target course could not be found.'];
-        }
-
-        $creditsConverted = self::calculateConvertedCredits($sourceHours, $targetCourse['credits']);
-
-        $similarityScore = null;
-        $aiNotes = null;
-        $status = 'committee_review';
-        $resultMessage = '';
-
-        // Run the free, local syllabus comparison (cosine similarity)
-        try {
-            $comparison = SyllabusComparator::compare($sourceSyllabus, $targetCourse['syllabus'] ?? '');
-            $similarityScore = $comparison['similarity_score'];
-            $aiNotes = json_encode([
-                'common_points' => $comparison['common_points'],
-                'missing_points' => $comparison['missing_points'],
-                'recommendation' => $comparison['recommendation'],
-            ]);
-
-            if ($similarityScore >= self::THRESHOLD_PRE_APPROVED) {
-                $status = 'pre_approved';
-                $resultMessage = "Request submitted (syllabus similarity: {$similarityScore}%). Pre-approved pending grade verification from your transcript.";
-            } elseif ($similarityScore >= self::THRESHOLD_COMMITTEE_REVIEW) {
-                $status = 'committee_review';
-                $resultMessage = "Request submitted (syllabus similarity: {$similarityScore}%). Sent to the committee for review.";
-            } else {
-                $status = 'rejected';
-                $resultMessage = "Request likely rejected: syllabi are too different (similarity: {$similarityScore}%). You may appeal.";
-            }
-        } catch (RuntimeException $e) {
-            $status = 'under_review';
-            $aiNotes = json_encode(['error' => 'Syllabus comparison unavailable: ' . $e->getMessage()]);
-            $resultMessage = 'Request submitted. Syllabus comparison could not run, sent for manual review.';
-        }
-
         $pdo = Database::getConnection();
         $stmt = $pdo->prepare(
             'INSERT INTO transfer_requests
-                (student_id, source_institution_name, source_course_name, source_syllabus,
-                 source_hours, target_course_id, transfer_type, status, credits_converted,
-                 similarity_score, ai_notes, detected_grades)
+                (student_id, academic_year, source_institution_name, source_programme_name,
+                 level_of_studies, year_completed, target_program_id, transfer_type,
+                 status, subject_registration_status)
              VALUES
-                (:student_id, :source_institution_name, :source_course_name, :source_syllabus,
-                 :source_hours, :target_course_id, :transfer_type, :status, :credits_converted,
-                 :similarity_score, :ai_notes, :detected_grades)'
+                (:student_id, :academic_year, :source_institution_name, :source_programme_name,
+                 :level_of_studies, :year_completed, :target_program_id, :transfer_type,
+                 \'in_progress\', \'pending\')'
         );
         $stmt->execute([
-            'student_id' => $studentId,
-            'source_institution_name' => $sourceInstitutionName,
-            'source_course_name' => $sourceCourseName,
-            'source_syllabus' => $sourceSyllabus,
-            'source_hours' => $sourceHours,
-            'target_course_id' => $targetCourseId,
-            'transfer_type' => $transferType,
-            'status' => $status,
-            'credits_converted' => $creditsConverted,
-            'similarity_score' => $similarityScore,
-            'ai_notes' => $aiNotes,
-            'detected_grades' => !empty($detectedGrades) ? json_encode($detectedGrades) : null,
+            'student_id' => $data['student_id'],
+            'academic_year' => $data['academic_year'],
+            'source_institution_name' => $data['source_institution_name'],
+            'source_programme_name' => $data['source_programme_name'],
+            'level_of_studies' => $data['level_of_studies'],
+            'year_completed' => $data['year_completed'],
+            'target_program_id' => $data['target_program_id'],
+            'transfer_type' => $data['transfer_type'],
         ]);
 
         $requestId = (int) $pdo->lastInsertId();
-        Document::create($requestId, 'transcript', $transcriptFilePath);
-        Document::create($requestId, 'syllabus', $syllabusFilePath);
 
-        $gradeHint = !empty($detectedGrades)
-            ? ' Detected grade candidates from your transcript: ' . implode(', ', $detectedGrades) . '.'
-            : ' Your transcript could not be read automatically; a staff member will check it manually.';
+        TransferSubject::createMany($requestId, $subjects);
+        Document::create($requestId, 'syllabus', $syllabusPath);
+        Document::create($requestId, 'transcript', $transcriptPath);
 
-        return ['success' => true, 'message' => $resultMessage . $gradeHint];
+        return $requestId;
+    }
+
+    public static function findById(int $id): ?array
+    {
+        $pdo = Database::getConnection();
+        $sql = 'SELECT tr.*,
+                       s.student_number, s.nationality, s.ic_number,
+                       u.first_name, u.last_name,
+                       p.name AS target_program_name,
+                       sb.first_name AS suggested_by_first_name, sb.last_name AS suggested_by_last_name,
+                       vb.first_name AS validated_by_first_name, vb.last_name AS validated_by_last_name
+                FROM transfer_requests tr
+                JOIN students s ON tr.student_id = s.id
+                JOIN users u ON s.user_id = u.id
+                JOIN programs p ON tr.target_program_id = p.id
+                LEFT JOIN users sb ON tr.suggested_by = sb.id
+                LEFT JOIN users vb ON tr.validated_by = vb.id
+                WHERE tr.id = :id';
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute(['id' => $id]);
+        $result = $stmt->fetch();
+        return $result ?: null;
     }
 
     /**
-     * Returns all requests made by a given student, with target course/institution names.
+     * All requests submitted by a given student (student dashboard).
      */
     public static function getByStudent(int $studentId): array
     {
         $pdo = Database::getConnection();
-        $sql = 'SELECT tr.*,
-                       tc.name AS target_course_name,
-                       ti.name AS target_institution_name
+        $sql = 'SELECT tr.*, p.name AS target_program_name
                 FROM transfer_requests tr
-                JOIN courses tc ON tr.target_course_id = tc.id
-                JOIN programs tp ON tc.program_id = tp.id
-                JOIN institutions ti ON tp.institution_id = ti.id
+                JOIN programs p ON tr.target_program_id = p.id
                 WHERE tr.student_id = :student_id
                 ORDER BY tr.submitted_at DESC';
         $stmt = $pdo->prepare($sql);
         $stmt->execute(['student_id' => $studentId]);
         return $stmt->fetchAll();
+    }
+
+    /**
+     * Committee overview: one row per target programme with the 3 counters.
+     */
+    public static function getProgrammeOverview(): array
+    {
+        $pdo = Database::getConnection();
+        $sql = 'SELECT p.id AS program_id, p.name AS program_name,
+                       COUNT(tr.id) AS registered_count,
+                       SUM(tr.status = "done") AS status_done_count,
+                       SUM(tr.subject_registration_status = "done") AS subject_registration_done_count
+                FROM programs p
+                LEFT JOIN transfer_requests tr ON tr.target_program_id = p.id
+                GROUP BY p.id, p.name
+                ORDER BY p.name';
+        $stmt = $pdo->query($sql);
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * All requests across the whole system, with a mapping-progress count
+     * (how many subjects still need an equivalence vs total), for the
+     * SME overview/history split.
+     */
+    public static function getAll(): array
+    {
+        $pdo = Database::getConnection();
+        $sql = 'SELECT tr.*, u.first_name, u.last_name, s.student_number, p.name AS target_program_name,
+                       COUNT(ts.id) AS total_subjects,
+                       SUM(ts.mapping_status != "pending") AS mapped_subjects
+                FROM transfer_requests tr
+                JOIN students s ON tr.student_id = s.id
+                JOIN users u ON s.user_id = u.id
+                JOIN programs p ON tr.target_program_id = p.id
+                LEFT JOIN transfer_subjects ts ON ts.request_id = tr.id
+                GROUP BY tr.id
+                ORDER BY tr.submitted_at DESC';
+        return $pdo->query($sql)->fetchAll();
+    }
+
+    /**
+     * All requests for one target programme (committee drill-down list).
+     */
+    public static function getByProgram(int $programId): array
+    {
+        $pdo = Database::getConnection();
+        $sql = 'SELECT tr.*, u.first_name, u.last_name, s.student_number,
+                       vb.first_name AS validated_by_first_name, vb.last_name AS validated_by_last_name,
+                       sb.first_name AS suggested_by_first_name, sb.last_name AS suggested_by_last_name,
+                       COUNT(ts.id) AS total_subjects,
+                       SUM(ts.mapping_status != "pending") AS mapped_subjects
+                FROM transfer_requests tr
+                JOIN students s ON tr.student_id = s.id
+                JOIN users u ON s.user_id = u.id
+                LEFT JOIN users vb ON tr.validated_by = vb.id
+                LEFT JOIN users sb ON tr.suggested_by = sb.id
+                LEFT JOIN transfer_subjects ts ON ts.request_id = tr.id
+                WHERE tr.target_program_id = :program_id
+                GROUP BY tr.id
+                ORDER BY tr.submitted_at DESC';
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute(['program_id' => $programId]);
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * Committee decision update: status, subject registration status,
+     * suggested/validated by + dates, remarks.
+     */
+    public static function updateDecision(int $requestId, array $data): void
+    {
+        $pdo = Database::getConnection();
+        $stmt = $pdo->prepare(
+            'UPDATE transfer_requests SET
+                status = :status,
+                subject_registration_status = :subject_registration_status,
+                suggested_by = :suggested_by,
+                suggested_date = :suggested_date,
+                validated_by = :validated_by,
+                validated_date = :validated_date,
+                remarks = :remarks
+             WHERE id = :id'
+        );
+        $stmt->execute([
+            'status' => $data['status'],
+            'subject_registration_status' => $data['subject_registration_status'],
+            'suggested_by' => $data['suggested_by'] ?: null,
+            'suggested_date' => $data['suggested_date'] ?: null,
+            'validated_by' => $data['validated_by'] ?: null,
+            'validated_date' => $data['validated_date'] ?: null,
+            'remarks' => $data['remarks'],
+            'id' => $requestId,
+        ]);
     }
 }

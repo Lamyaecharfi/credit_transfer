@@ -15,11 +15,19 @@
         <p>
             <a href="index.php?action=admin-institutions">Manage institutions</a> ·
             <a href="index.php?action=admin-programs">Manage programs</a> ·
-            <a href="index.php?action=admin-courses">Manage courses</a>
+            <a href="index.php?action=admin-courses">Manage courses</a> ·
+            <a href="index.php?action=committee-overview">Credit Transfer Committee</a>
         </p>
-    <?php else: ?>
+    <?php elseif (currentUser()['role'] === 'committee'): ?>
         <p>You are logged in as a <strong>committee member</strong>.</p>
-        <p><em>Next step: review ambiguous requests flagged for committee decision.</em></p>
+        <p>
+            <a href="index.php?action=committee-overview">Credit Transfer Committee</a>
+        </p>
+    <?php elseif (currentUser()['role'] === 'sme'): ?>
+        <p>You are logged in as a <strong>Subject Matter Expert (SME)</strong>.</p>
+        <p>
+            <a href="index.php?action=sme-dashboard">Propose subject mappings</a>
+        </p>
     <?php endif; ?>
 </div>
 
