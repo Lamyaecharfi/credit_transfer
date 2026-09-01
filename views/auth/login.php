@@ -3,12 +3,17 @@
 <div class="page-container">
     <h1>Log In</h1>
 
-    <?php if (!empty($_GET['registered']) && $_GET['registered'] === 'success'): ?>
+    <?php if (!empty($_GET['registered']) && $_GET['registered'] === 'pending_email'): ?>
+        <div class="alert-success">Account created! Please check your email and click the confirmation link before logging in.</div>
+    <?php elseif (!empty($_GET['registered']) && $_GET['registered'] === 'success'): ?>
         <div class="alert-success">Account created successfully, you can now log in.</div>
     <?php endif; ?>
 
     <?php if (!empty($error)): ?>
-        <div class="alert-error"><?= htmlspecialchars($error) ?></div>
+        <!-- Not escaped: $error is always set by AuthController itself (never
+             raw user input), and the "please verify your email" message
+             includes a clickable <a> link to the resend-verification page. -->
+        <div class="alert-error"><?= $error ?></div>
     <?php endif; ?>
 
     <form method="POST" action="index.php?action=login">
@@ -24,7 +29,6 @@
     </form>
 
     <a href="index.php?action=register" class="link-secondary">Don't have an account yet? Register</a>
-    <a href="index.php?action=register-sme" class="link-secondary">Registering as an SME? Click here</a>
 </div>
 
 <?php require __DIR__ . '/../layout/footer.php'; ?>

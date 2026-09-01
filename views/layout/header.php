@@ -8,11 +8,14 @@
 </head>
 <body>
     <div class="navbar">
-        <strong>Credit Transfer</strong>
+        <div style="display:flex; align-items:center; gap:16px;">
+            <strong>Credit Transfer</strong>
+        </div>
         <div>
             <?php if (isLoggedIn()): ?>
-                <span><?= htmlspecialchars(currentUser()['name']) ?> (<?= htmlspecialchars(currentUser()['role']) ?>)</span>
+                <a href="index.php?action=profile" style="text-decoration:none;"><?= htmlspecialchars(currentUser()['name']) ?> (<?= htmlspecialchars(currentUser()['role']) ?>)</a>
                 <a href="index.php?action=dashboard">Dashboard</a>
+                <a href="index.php?action=menu">Menu</a>
                 <a href="index.php?action=logout">Logout</a>
             <?php else: ?>
                 <a href="index.php?action=login">Login</a>

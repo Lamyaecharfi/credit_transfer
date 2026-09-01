@@ -9,15 +9,17 @@ require_once __DIR__ . '/OcrReader.php';
  * transcript document manually.
  *
  * MATCHING STRATEGY: OCR often misreads course CODES badly (digits/letters
- * look alike, e.g. "CIT 0513" -> "ciTos13"), but reads course NAMES and the
- * common word "Completed" (present at the end of every result row) much
- * more reliably. So each row is isolated using "Completed" as an anchor,
- * then subjects are matched to rows by NAME word-overlap instead of by code.
+ * look alike, e.g. "CIT 0513" -> "ciTos13"), but reads course NAMES and
+ * common row-ending words much more reliably. So each row is isolated
+ * first (see splitIntoRows()), then subjects are matched to rows by NAME
+ * word-overlap instead of by code — this works regardless of how the
+ * transcript is laid out, as long as each course still occupies one
+ * identifiable chunk of text.
  */
 class TranscriptGradeMatcher
 {
     private const GRADE_PATTERN = '/\b(A\+|A-|B\+|B-|C\+|C-|D\+|D-|A|B|C|D|F)\b/i';
-    private const MIN_WORD_OVERLAP_RATIO = 0.5;
+    private const MIN_WORD_OVERLAP_RATIO = 0.4;
 
     public static function extractText(string $filePath): string
     {
@@ -47,17 +49,35 @@ class TranscriptGradeMatcher
     }
 
     /**
-     * Splits the transcript into row chunks using "Completed" as the
-     * reliable end-of-row anchor (present on every result row).
+     * Splits the transcript into row-sized chunks, trying multiple
+     * strategies from most to least specific so different transcript
+     * layouts are all supported:
+     *
+     *  1. Split on the word "Completed" — the reliable end-of-row anchor
+     *     used by transcripts that list a completion status per row.
+     *  2. Fallback: one row per non-empty line — works for transcripts
+     *     that list one course per line (code, name, credit, grade all
+     *     on the same line), which is a very common tabular layout.
+     *  3. Fallback: split on blank lines (paragraph-style transcripts
+     *     where each course's info spans a few lines separated by a
+     *     blank line from the next).
      */
     private static function splitIntoRows(string $text): array
     {
         $rows = preg_split('/completed/i', $text);
-        if (count($rows) <= 1) {
-            return []; // "Completed" never found: this format isn't supported by this strategy
+        if (count($rows) > 1) {
+            array_pop($rows); // trailing text after the last "Completed" (footer/signature)
+            return $rows;
         }
-        array_pop($rows); // remove trailing text after the last "Completed" (footer/signature)
-        return $rows;
+
+        $lines = preg_split('/\r\n|\r|\n/', $text);
+        $lines = array_values(array_filter($lines, fn($l) => trim($l) !== ''));
+        if (!empty($lines)) {
+            return $lines;
+        }
+
+        $blocks = preg_split('/\n\s*\n/', $text);
+        return array_values(array_filter($blocks, fn($b) => trim($b) !== ''));
     }
 
     /**

@@ -54,4 +54,32 @@ class Student
         $stmt->execute(['student_number' => $studentNumber]);
         return $stmt->fetch() !== false;
     }
+
+    /**
+     * All students with account info and a summary of their transfer
+     * requests, for the admin "Students" list page. Deliberately counts
+     * requests via transfer_requests.student_id rather than relying on a
+     * static "current programme" field on the student row, since a
+     * student's requests are the more reliable source of truth for what
+     * they're actually enrolled in / transferring into.
+     *
+     * Filters on users.role = 'student' explicitly: a row in `students`
+     * doesn't guarantee the account is still a student — accounts whose
+     * role was later changed to admin/committee/sme directly in
+     * phpMyAdmin keep their original leftover `students` row.
+     */
+    public static function getAllWithDetails(): array
+    {
+        $pdo = Database::getConnection();
+        $sql = 'SELECT students.*, users.first_name, users.last_name, users.email,
+                       COUNT(tr.id) AS total_requests,
+                       SUM(tr.status = "done") AS done_requests
+                FROM students
+                JOIN users ON students.user_id = users.id
+                LEFT JOIN transfer_requests tr ON tr.student_id = students.id
+                WHERE users.role = "student"
+                GROUP BY students.id
+                ORDER BY users.first_name';
+        return $pdo->query($sql)->fetchAll();
+    }
 }

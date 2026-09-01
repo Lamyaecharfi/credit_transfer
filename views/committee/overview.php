@@ -1,7 +1,11 @@
 <?php require __DIR__ . '/../layout/header.php'; ?>
+<?php if (currentUser()['role'] === 'admin'): ?>
+    <?php require __DIR__ . '/../admin/nav.php'; ?>
+<?php endif; ?>
 
 <div class="page-container" style="max-width: 950px;">
-    <h1>Credit Transfer Committee — Overview</h1>
+    <a href="index.php?action=dashboard" class="link-secondary" style="text-align:left; display:inline-block; margin-bottom: 10px;">← Back to dashboard</a>
+    <h1>Credit Transfer Committee — Overview </h1>
     <p style="color: var(--color-text); font-size: 14px;">Click a programme to see the list of students and their request status.</p>
 
     <table class="requests-table">

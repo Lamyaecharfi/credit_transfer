@@ -3,7 +3,7 @@
 <div class="page-container" style="max-width: 1050px;">
     <a href="index.php?action=sme-dashboard" class="link-secondary" style="text-align:left; display:inline-block; margin-bottom: 10px;">← Back to pending requests</a>
 
-    <h1>SME History — Fully Mapped Requests</h1>
+    <h1>SME History — Fully Mapped Requests </h1>
     <p style="color: var(--color-text); font-size: 14px;">Every subject in these requests already has a proposed mapping. Shown here for reference only.</p>
 
     <?php if (empty($requests)): ?>

@@ -2,7 +2,7 @@
 <?php require __DIR__ . '/nav.php'; ?>
 
 <div class="page-container" style="max-width: 900px;">
-    <h1>Institutions</h1>
+    <h1>Institutions </h1>
 
     <?php if (!empty($message)): ?>
         <div class="alert-<?= $message['type'] === 'success' ? 'success' : 'error' ?>">
@@ -35,10 +35,10 @@
         <button type="submit" class="btn-primary">Add Institution</button>
     </form>
 
-    <h3 style="font-size: 15px; margin-top: 30px;">Existing institutions</h3>
+    <h3 id="list" style="font-size: 15px; margin-top: 30px;">Existing institutions</h3>
     <table class="requests-table">
         <thead>
-            <tr><th>Name</th><th>Country</th><th>MQA Status</th><th>Reference</th></tr>
+            <tr><th>Name</th><th>Country</th><th>MQA Status</th><th>Reference</th><th></th></tr>
         </thead>
         <tbody>
             <?php foreach ($institutions as $inst): ?>
@@ -47,6 +47,15 @@
                     <td><?= htmlspecialchars($inst['country']) ?></td>
                     <td><span class="status-badge status-<?= $inst['mqa_accreditation_status'] === 'accredited' ? 'approved' : 'submitted' ?>"><?= htmlspecialchars($inst['mqa_accreditation_status']) ?></span></td>
                     <td><?= htmlspecialchars($inst['mqa_reference'] ?? '—') ?></td>
+                    <td style="display:flex; gap:10px; align-items:center;">
+                        <a href="index.php?action=admin-institution-edit&id=<?= $inst['id'] ?>">Edit</a>
+                        <form method="POST" action="index.php?action=admin-institution-delete"
+                              onsubmit="return confirm('Delete this institution? This also deletes all its programs and courses (SME assignments too). This cannot be undone.');"
+                              style="display:inline;">
+                            <input type="hidden" name="id" value="<?= $inst['id'] ?>">
+                            <button type="submit" style="background:none; border:none; padding:0; color:#c0392b; cursor:pointer; font-size:14px; text-decoration:underline;">Delete</button>
+                        </form>
+                    </td>
                 </tr>
             <?php endforeach; ?>
         </tbody>

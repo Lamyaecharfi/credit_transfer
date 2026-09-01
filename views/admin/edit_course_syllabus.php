@@ -4,7 +4,7 @@
 <div class="page-container" style="max-width: 700px;">
     <a href="index.php?action=admin-courses" class="link-secondary" style="text-align:left; display:inline-block; margin-bottom: 10px;">← Back to courses</a>
 
-    <h1><?= htmlspecialchars(($course['course_code'] ?? '') . ' — ' . $course['name']) ?></h1>
+    <h1><?= htmlspecialchars(($course['course_code'] ?? '') . ' — ' . $course['name']) ?> </h1>
 
     <?php if (!empty($message)): ?>
         <div class="alert-<?= $message['type'] === 'success' ? 'success' : 'error' ?>">

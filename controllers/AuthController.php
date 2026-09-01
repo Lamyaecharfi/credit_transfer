@@ -1,13 +1,21 @@
 <?php
 require_once __DIR__ . '/../models/User.php';
 require_once __DIR__ . '/../models/Student.php';
-require_once __DIR__ . '/../models/SmeDirectory.php';
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../lib/EmailService.php';
+require_once __DIR__ . '/../lib/EmailValidator.php';
 
 class AuthController
 {
     /**
-     * Shows the login form, or processes the submission
+     * Shows the login form, or processes the submission.
+     *
+     * Error messages are split into 3 distinct cases instead of one
+     * generic "incorrect email or password":
+     *  - no account at all with this email -> says so directly
+     *  - account exists but password is wrong -> says so directly
+     *  - account exists, password correct, but email not yet
+     *    confirmed -> the "check your inbox / resend" message
      */
     public function login(): void
     {
@@ -17,10 +25,18 @@ class AuthController
             $email = trim($_POST['email'] ?? '');
             $password = $_POST['password'] ?? '';
 
-            $user = User::verifyLogin($email, $password);
+            $user = User::findByEmail($email);
 
             if ($user === null) {
-                $error = 'Incorrect email or password.';
+                $error = 'No account exists with this email address.';
+            } elseif (!password_verify($password, $user['password'])) {
+                $error = 'Incorrect password.';
+            } elseif ($user['email_verified_at'] === null) {
+                // Correct credentials, but the email link was never
+                // clicked — refuse the session, don't just warn.
+                $error = 'Please confirm your email address before logging in. '
+                    . 'Check your inbox for the confirmation link, or '
+                    . '<a href="index.php?action=resend-verification">resend it</a>.';
             } else {
                 // Login successful: store info in session
                 $_SESSION['user_id'] = $user['id'];
@@ -36,7 +52,17 @@ class AuthController
     }
 
     /**
-     * Shows the registration form, or processes the submission
+     * Shows the registration form, or processes the submission.
+     * The account is created UNVERIFIED — a confirmation link is
+     * emailed, and login() refuses to start a session until that link
+     * is clicked (see verifyEmail()).
+     *
+     * Before creating anything, the email address is checked in two
+     * layers (see EmailValidator): a DNS/MX lookup (always reliable,
+     * catches typo'd/non-existent domains) and a best-effort SMTP probe
+     * of the recipient's mail server (catches a made-up mailbox on a
+     * real domain, where the network allows it — inconclusive results
+     * never block registration, only a definite rejection does).
      */
     public function register(): void
     {
@@ -51,8 +77,14 @@ class AuthController
 
             if ($firstName === '' || $lastName === '' || $email === '' || $password === '' || $studentNumber === '') {
                 $error = 'All fields are required.';
+            } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                $error = 'Please enter a valid email address.';
             } elseif (strlen($password) < 6) {
                 $error = 'Password must be at least 6 characters long.';
+            } elseif (!EmailValidator::hasMxRecord($email)) {
+                $error = 'This email address does not exist. Please check for typos.';
+            } elseif (EmailValidator::checkMailboxExists($email) === false) {
+                $error = 'This email address does not exist. Please check for typos.';
             } else {
                 $userId = User::create($firstName, $lastName, $email, $password, 'student');
 
@@ -72,7 +104,15 @@ class AuthController
 
                     try {
                         $stmt->execute(['user_id' => $userId, 'student_number' => $studentNumber]);
-                        header('Location: index.php?action=login&registered=success');
+
+                        $newUser = User::findById($userId);
+                        EmailService::sendVerificationEmail(
+                            $email,
+                            $firstName . ' ' . $lastName,
+                            $newUser['email_verification_token']
+                        );
+
+                        header('Location: index.php?action=login&registered=pending_email');
                         exit;
                     } catch (PDOException $e) {
                         // Safety net in case of a race condition between the check above and the insert
@@ -87,45 +127,57 @@ class AuthController
     }
 
     /**
-     * Shows the SME registration form (pick your name from the pre-filled
-     * directory, set your own email/password), or processes the submission.
+     * Destination of the confirmation link emailed by
+     * EmailService::sendVerificationEmail(). Marks the account verified
+     * if the token is valid, shows a plain success/failure page either
+     * way (no auto-login — the person still has to log in normally).
      */
-    public function registerSme(): void
+    public function verifyEmail(): void
     {
-        $error = null;
+        $token = $_GET['token'] ?? '';
+        $success = User::verifyEmailToken($token);
+
+        require __DIR__ . '/../views/auth/verify_email.php';
+    }
+
+    /**
+     * Small standalone form to re-send the confirmation email, for
+     * when the original one was lost, went to spam, or expired the
+     * person's patience. Reachable both from the login error message
+     * and directly by URL.
+     *
+     * Unlike before, this now actually verifies the email is real
+     * (same EmailValidator checks as registration) and checks the true
+     * result of EmailService::sendVerificationEmail() before claiming
+     * anything was sent — no more "A new confirmation email has been
+     * sent" for an address that was never going to receive it.
+     */
+    public function resendVerification(): void
+    {
+        $message = null;
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            $directoryId = (int) ($_POST['sme_directory_id'] ?? 0);
             $email = trim($_POST['email'] ?? '');
-            $password = $_POST['password'] ?? '';
+            $user = User::findByEmail($email);
 
-            $directoryEntry = SmeDirectory::findById($directoryId);
-
-            if ($directoryEntry === null || $directoryEntry['user_id'] !== null) {
-                $error = 'Please select a valid, unclaimed name from the list.';
-            } elseif ($email === '' || $password === '') {
-                $error = 'All fields are required.';
-            } elseif (strlen($password) < 6) {
-                $error = 'Password must be at least 6 characters long.';
+            if ($user === null) {
+                $message = ['type' => 'error', 'text' => 'No account exists with this email address.'];
+            } elseif ($user['email_verified_at'] !== null) {
+                $message = ['type' => 'error', 'text' => 'This email is already verified — you can log in directly.'];
+            } elseif (!EmailValidator::hasMxRecord($email) || EmailValidator::checkMailboxExists($email) === false) {
+                $message = ['type' => 'error', 'text' => 'This email address does not appear to exist. Please check for typos, or contact an administrator to update it on your account.'];
             } else {
-                $userId = User::create($directoryEntry['full_name'], '', $email, $password, 'sme');
+                $token = User::regenerateVerificationToken((int) $user['id']);
+                $fullName = trim($user['first_name'] . ' ' . $user['last_name']);
+                $sent = EmailService::sendVerificationEmail($user['email'], $fullName, $token);
 
-                if ($userId === false) {
-                    $error = 'This email is already in use.';
-                } elseif (!SmeDirectory::claim($directoryId, $userId)) {
-                    // Someone else claimed this name in the meantime
-                    User::delete($userId);
-                    $error = 'This name was just claimed by someone else. Please refresh and pick your name again.';
-                } else {
-                    SmeDirectory::copyCoursesToAssignments($directoryId, $userId);
-                    header('Location: index.php?action=login&registered=success');
-                    exit;
-                }
+                $message = $sent
+                    ? ['type' => 'success', 'text' => 'A new confirmation email has been sent.']
+                    : ['type' => 'error', 'text' => 'Could not send the confirmation email right now. Please try again in a moment.'];
             }
         }
 
-        $unclaimedNames = SmeDirectory::getUnclaimed();
-        require __DIR__ . '/../views/auth/register_sme.php';
+        require __DIR__ . '/../views/auth/resend_verification.php';
     }
 
     /**

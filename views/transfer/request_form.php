@@ -1,7 +1,7 @@
 <?php require __DIR__ . '/../layout/header.php'; ?>
 
 <div class="page-container" style="max-width: 760px;">
-    <h1>New Credit Transfer Request</h1>
+    <h1>New Credit Transfer Request </h1>
 
     <?php if (!empty($message)): ?>
         <div class="alert-<?= $message['type'] === 'success' ? 'success' : 'error' ?>">
@@ -32,6 +32,10 @@
         <div class="form-group">
             <label for="academic_year">Academic Year</label>
             <input type="text" id="academic_year" name="academic_year" placeholder="Ex: 2025/2026" value="<?= htmlspecialchars($_POST['academic_year'] ?? '') ?>" required>
+        </div>
+        <div class="form-group">
+            <label for="semester">Semester</label>
+            <input type="text" id="semester" name="semester" placeholder="Ex: Semester 1" value="<?= htmlspecialchars($_POST['semester'] ?? '') ?>" required>
         </div>
 
         <hr style="margin: 24px 0; border: none; border-top: 1px solid var(--color-border);">
@@ -66,11 +70,19 @@
         </div>
         <div class="form-group">
             <label for="syllabus_file">Syllabus (PDF, JPG or PNG, max 5 MB)</label>
-            <input type="file" id="syllabus_file" name="syllabus_file" accept=".pdf,.jpg,.jpeg,.png" required>
+            <div class="file-input-wrap">
+                <label for="syllabus_file" class="file-input-btn">Choose file</label>
+                <span class="file-input-name" id="syllabus_file-name">No file chosen</span>
+                <input type="file" id="syllabus_file" name="syllabus_file" accept=".pdf,.jpg,.jpeg,.png" required style="display:none;">
+            </div>
         </div>
         <div class="form-group">
             <label for="transcript">Transcript (PDF, JPG or PNG, max 5 MB)</label>
-            <input type="file" id="transcript" name="transcript" accept=".pdf,.jpg,.jpeg,.png" required>
+            <div class="file-input-wrap">
+                <label for="transcript" class="file-input-btn">Choose file</label>
+                <span class="file-input-name" id="transcript-name">No file chosen</span>
+                <input type="file" id="transcript" name="transcript" accept=".pdf,.jpg,.jpeg,.png" required style="display:none;">
+            </div>
         </div>
 
         <hr style="margin: 24px 0; border: none; border-top: 1px solid var(--color-border);">
@@ -82,7 +94,7 @@
                 <option value="">-- Select a programme --</option>
                 <?php foreach ($programs as $program): ?>
                     <option value="<?= $program['id'] ?>" <?= (int) ($_POST['target_program_id'] ?? 0) === (int) $program['id'] ? 'selected' : '' ?>>
-                        <?= htmlspecialchars($program['institution_name'] . ' — ' . $program['name'] . ' (' . $program['variant'] . ')') ?>
+                        <?= htmlspecialchars($program['institution_name'] . ' — ' . Program::displayName($program['name'], $program['variant'])) ?>
                     </option>
                 <?php endforeach; ?>
             </select>
@@ -103,11 +115,41 @@
 
 <style>
 @keyframes spin { to { transform: rotate(360deg); } }
+
+.file-input-wrap {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.file-input-btn {
+    background: var(--color-primary);
+    color: white;
+    padding: 8px 16px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.file-input-btn:hover {
+    background: var(--color-primary-light);
+}
+.file-input-name {
+    font-size: 13px;
+    color: var(--color-text);
+}
 </style>
 
 <script>
 document.getElementById('transfer-request-form').addEventListener('submit', function () {
     document.getElementById('processing-overlay').style.display = 'flex';
+});
+
+['syllabus_file', 'transcript'].forEach(function (id) {
+    document.getElementById(id).addEventListener('change', function (e) {
+        var nameSpan = document.getElementById(id + '-name');
+        nameSpan.textContent = e.target.files.length > 0 ? e.target.files[0].name : 'No file chosen';
+    });
 });
 </script>
 

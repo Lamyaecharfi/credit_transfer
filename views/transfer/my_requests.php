@@ -1,7 +1,7 @@
 <?php require __DIR__ . '/../layout/header.php'; ?>
 
 <div class="page-container" style="max-width: 850px;">
-    <h1>My Transfer Requests</h1>
+    <h1>My Transfer Requests </h1>
 
     <?php if (!empty($_GET['submitted'])): ?>
         <div class="alert-success">Your request has been submitted and is now in progress.</div>
@@ -24,7 +24,7 @@
             <tbody>
                 <?php foreach ($requests as $req): ?>
                     <tr>
-                        <td><?= htmlspecialchars($req['target_program_name']) ?></td>
+                        <td><a href="index.php?action=my-request-detail&id=<?= $req['id'] ?>"><?= htmlspecialchars($req['target_program_name']) ?></a></td>
                         <td><?= htmlspecialchars($req['source_programme_name']) ?><br><small><?= htmlspecialchars($req['source_institution_name']) ?></small></td>
                         <td><?= htmlspecialchars($req['transfer_type']) ?></td>
                         <td><span class="status-badge status-<?= $req['status'] === 'done' ? 'approved' : 'submitted' ?>"><?= htmlspecialchars(str_replace('_', ' ', $req['status'])) ?></span></td>

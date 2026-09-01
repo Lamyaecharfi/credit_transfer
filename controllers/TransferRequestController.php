@@ -4,6 +4,7 @@ require_once __DIR__ . '/../models/Program.php';
 require_once __DIR__ . '/../models/TransferRequest.php';
 require_once __DIR__ . '/../models/SyllabusSubjectExtractor.php';
 require_once __DIR__ . '/../models/TranscriptGradeMatcher.php';
+require_once __DIR__ . '/../models/TransferSubject.php';
 
 class TransferRequestController
 {
@@ -34,6 +35,35 @@ class TransferRequestController
 
         require __DIR__ . '/../views/transfer/my_requests.php';
     }
+        /**
+     * Read-only breakdown of one of the student's own requests: every
+     * subject with its equivalent UNITEN course (if any) and the
+     * credit hours actually transferred, so the student can see at a
+     * glance what transferred and what didn't — including subjects
+     * closed out as "no equivalent found" via the committee's
+     * Finalize action or the whole-request "failed" path.
+     * Ownership is enforced server-side: a student can only view a
+     * request tied to their OWN student_id, not by guessing another
+     * student's request id in the URL.
+     */
+    public function requestDetail(): void
+    {
+        requireRole('student');
+
+        $student = Student::getByUserId(currentUser()['id']);
+        $requestId = (int) ($_GET['id'] ?? 0);
+
+        $request = TransferRequest::findById($requestId);
+        if ($request === null || (int) $request['student_id'] !== (int) $student['id']) {
+            http_response_code(404);
+            echo 'Request not found.';
+            return;
+        }
+
+        $subjects = TransferSubject::getByRequest($requestId);
+
+        require __DIR__ . '/../views/transfer/request_detail.php';
+    }
 
     private function handleSubmission(array $student, array $post, array $files): array
     {
@@ -45,6 +75,7 @@ class TransferRequestController
         }
 
         $academicYear = trim($post['academic_year'] ?? '');
+        $semester = trim($post['semester'] ?? '');
         $sourceInstitutionName = trim($post['source_institution_name'] ?? '');
         $sourceProgrammeName = trim($post['source_programme_name'] ?? '');
         $levelOfStudies = trim($post['level_of_studies'] ?? '');
@@ -52,7 +83,7 @@ class TransferRequestController
         $targetProgramId = (int) ($post['target_program_id'] ?? 0);
         $transferType = $post['transfer_type'] ?? '';
 
-        if ($academicYear === '' || $sourceInstitutionName === '' || $sourceProgrammeName === ''
+        if ($academicYear === '' || $semester === '' || $sourceInstitutionName === '' || $sourceProgrammeName === ''
             || $levelOfStudies === '' || $yearCompleted === '' || $targetProgramId <= 0 || $transferType === '') {
             return ['type' => 'error', 'text' => 'Please fill in all fields.'];
         }
@@ -105,6 +136,7 @@ class TransferRequestController
             [
                 'student_id' => $student['id'],
                 'academic_year' => $academicYear,
+                'semester' => $semester,
                 'source_institution_name' => $sourceInstitutionName,
                 'source_programme_name' => $sourceProgrammeName,
                 'level_of_studies' => $levelOfStudies,
